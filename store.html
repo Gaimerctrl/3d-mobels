@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Models Shop</title>
+<style>
+:root{--bg:#0e1116;--card:#171b23;--line:#262c38;--text:#e8ecf3;--muted:#8b95a7;--accent:#ff7a1a;--accent2:#ffb36b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{position:sticky;top:0;z-index:10;background:rgba(14,17,22,.9);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar{max-width:1200px;margin:auto;padding:12px 16px;display:flex;gap:12px;align-items:center}
+.logo{font-weight:800;font-size:20px;letter-spacing:.3px}
+.logo span{color:var(--accent)}
+.bar input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;color:var(--text);font-size:15px}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px 16px;background:var(--accent);color:#1a0d00;font-weight:700}
+button.ghost{background:var(--card);color:var(--text);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.hero{max-width:1200px;margin:auto;padding:36px 16px 8px}
+.hero h1{margin:0 0 6px;font-size:clamp(26px,5vw,42px)}
+.hero p{margin:0;color:var(--muted)}
+.cats{max-width:1200px;margin:auto;padding:16px;display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:var(--card);border:1px solid var(--line);color:var(--text);padding:6px 14px;border-radius:99px;font-weight:500}
+.chip.on{background:var(--accent);color:#1a0d00;border-color:var(--accent)}
+.grid{max-width:1200px;margin:auto;padding:0 16px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:transform .15s,border-color .15s}
+.card:hover{transform:translateY(-3px);border-color:var(--accent)}
+.thumb{aspect-ratio:4/3;background:#202633 center/cover no-repeat;display:grid;place-items:center;color:var(--muted);font-size:40px}
+.card .in{padding:12px 14px;display:flex;flex-direction:column;gap:6px;flex:1}
+.card h3{margin:0;font-size:16px}
+.tag{font-size:12px;color:var(--muted)}
+.row{display:flex;justify-content:space-between;align-items:center;margin-top:auto;gap:8px}
+.price{font-weight:800;color:var(--accent2)}
+.empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:60px 0}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
+.overlay.open{display:flex}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:16px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
+.modal .pad{padding:18px}
+.modal h2{margin:0 0 8px}
+.modal .thumb{aspect-ratio:16/10}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+.modal input,.modal textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font:inherit}
+.item{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.item button{padding:2px 10px;background:transparent;color:var(--muted);border:1px solid var(--line)}
+.total{display:flex;justify-content:space-between;font-weight:800;font-size:18px;margin:14px 0}
+.badge{background:var(--accent);color:#1a0d00;border-radius:99px;padding:0 8px;font-size:13px;margin-left:6px}
+footer{border-top:1px solid var(--line);color:var(--muted);text-align:center;padding:24px 16px;font-size:14px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#243;color:#9fe3b0;padding:10px 18px;border-radius:10px;display:none;z-index:99}
+.toast.err{background:#401a1a;color:#ffb4b4}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="logo">3D<span>Models</span></div>
+  <input id="q" placeholder="Пошук моделей…" oninput="render()">
+  <button class="ghost" onclick="openCart()">Кошик<span class="badge" id="cnt">0</span></button>
+</div></header>
+
+<section class="hero">
+  <h1>Готові 3D-моделі для друку</h1>
+  <p>Обери модель, залиш контакт — ми зв'яжемося для оплати та передамо файл.</p>
+</section>
+<div class="cats" id="cats"></div>
+<main class="grid" id="grid"></main>
+<footer>© <span id="yr"></span> 3D Models Shop</footer>
+
+<div class="overlay" id="ov" onclick="if(event.target===this)closeAll()"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// ====== НАЛАШТУВАННЯ: встав дані свого Supabase-проєкту ======
+const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
+const SUPABASE_KEY = 'YOUR-ANON-PUBLIC-KEY';
+const CURRENCY = '₴';
+// =============================================================
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let products = [], cat = 'Усі', cart = [];
+try { cart = JSON.parse(localStorage.getItem('cart') || '[]'); } catch(e){}
+document.getElementById('yr').textContent = new Date().getFullYear();
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => Number(n).toLocaleString('uk-UA', {minimumFractionDigits:0, maximumFractionDigits:2}) + ' ' + CURRENCY;
+const $ = id => document.getElementById(id);
+
+function toast(t, err){ const e=$('toast'); e.textContent=t; e.className='toast'+(err?' err':''); e.style.display='block'; setTimeout(()=>e.style.display='none',3000); }
+function saveCart(){ try{localStorage.setItem('cart', JSON.stringify(cart));}catch(e){} $('cnt').textContent = cart.length; }
+
+async function load(){
+  const {data, error} = await sb.from('products').select('id,title,description,price,category,image_url')
+    .eq('status','published').order('created_at',{ascending:false});
+  if(error){ $('grid').innerHTML = '<div class="empty">Не вдалося завантажити каталог</div>'; console.error(error); return; }
+  products = data || [];
+  // прибрати з кошика товари, яких вже немає
+  cart = cart.filter(id => products.some(p => p.id === id)); saveCart();
+  render();
+}
+
+function render(){
+  const cats = ['Усі', ...new Set(products.map(p => p.category).filter(Boolean))];
+  $('cats').innerHTML = cats.map(c => `<button class="chip ${c===cat?'on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
+  $('cats').querySelectorAll('button').forEach(b => b.onclick = () => { cat = b.dataset.c; render(); });
+  const q = $('q').value.trim().toLowerCase();
+  const list = products.filter(p => (cat==='Усі' || p.category===cat) &&
+    (!q || (p.title+' '+(p.description||'')).toLowerCase().includes(q)));
+  $('grid').innerHTML = list.length ? list.map(p => `
+    <div class="card" onclick="openProduct('${p.id}')">
+      <div class="thumb" style="${p.image_url?`background-image:url('${esc(p.image_url)}')`:''}">${p.image_url?'':'🧊'}</div>
+      <div class="in">
+        <h3>${esc(p.title)}</h3>
+        <div class="tag">${esc(p.category||'')}</div>
+        <div class="row"><span class="price">${money(p.price)}</span>
+          <button onclick="event.stopPropagation();add('${p.id}')" ${cart.includes(p.id)?'disabled':''}>${cart.includes(p.id)?'В кошику':'Купити'}</button></div>
+      </div></div>`).join('') : '<div class="empty">Нічого не знайдено</div>';
+}
+
+function add(id){ if(!cart.includes(id)) cart.push(id); saveCart(); render(); toast('Додано в кошик'); }
+function remove(id){ cart = cart.filter(x => x !== id); saveCart(); render(); openCart(); }
+
+function show(html){ $('modal').innerHTML = html; $('ov').classList.add('open'); }
+function closeAll(){ $('ov').classList.remove('open'); }
+
+function openProduct(id){
+  const p = products.find(x => x.id === id); if(!p) return;
+  show(`<div class="thumb" style="${p.image_url?`background-image:url('${esc(p.image_url)}')`:''}">${p.image_url?'':'🧊'}</div>
+    <div class="pad"><h2>${esc(p.title)}</h2><div class="tag">${esc(p.category||'')}</div>
+    <p style="white-space:pre-wrap">${esc(p.description||'Без опису')}</p>
+    <div class="total"><span>${money(p.price)}</span>
+    <span><button class="ghost" onclick="closeAll()">Закрити</button> <button onclick="add('${p.id}');closeAll()" ${cart.includes(p.id)?'disabled':''}>В кошик</button></span></div></div>`);
+}
+
+function openCart(){
+  const items = cart.map(id => products.find(p => p.id === id)).filter(Boolean);
+  if(!items.length){ show(`<div class="pad"><h2>Кошик порожній</h2><button class="ghost" onclick="closeAll()">Закрити</button></div>`); return; }
+  const total = items.reduce((s,p) => s + Number(p.price), 0);
+  show(`<div class="pad"><h2>Кошик</h2>
+    ${items.map(p => `<div class="item"><span>${esc(p.title)}</span><span>${money(p.price)} <button onclick="remove('${p.id}')">✕</button></span></div>`).join('')}
+    <div class="total"><span>Разом</span><span>${money(total)}</span></div>
+    <label>Ваше імʼя</label><input id="cn" maxlength="120">
+    <label>Контакт (Telegram / email / телефон)</label><input id="cc" maxlength="200">
+    <label>Коментар (необовʼязково)</label><textarea id="cm" rows="2" maxlength="1000"></textarea>
+    <div class="total"><button class="ghost" onclick="closeAll()">Закрити</button><button id="ok" onclick="checkout()">Оформити замовлення</button></div>
+    </div>`);
+}
+
+async function checkout(){
+  const name = $('cn').value.trim(), contact = $('cc').value.trim(), note = $('cm').value.trim();
+  if(!name || !contact){ toast('Вкажіть імʼя та контакт', true); return; }
+  $('ok').disabled = true;
+  const {error} = await sb.rpc('create_order', {p_name:name, p_contact:contact, p_note:note, p_ids:cart});
+  if(error){ toast('Помилка: ' + error.message, true); $('ok').disabled = false; return; }
+  cart = []; saveCart(); render();
+  show(`<div class="pad"><h2>Дякуємо! ✅</h2><p>Замовлення прийнято. Ми зв'яжемося з вами за вказаним контактом для оплати та передачі файлів.</p><button onclick="closeAll()">Гаразд</button></div>`);
+}
+
+document.addEventListener('keydown', e => { if(e.key==='Escape') closeAll(); });
+saveCart(); load();
+</script>
+</body>
+</html>

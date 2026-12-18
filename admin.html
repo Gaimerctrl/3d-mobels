@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>3D Models — Адмінка</title>
+<style>
+:root{--bg:#0e1116;--card:#171b23;--line:#262c38;--text:#e8ecf3;--muted:#8b95a7;--accent:#ff7a1a;--ok:#3ecf8e;--bad:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:8px 14px;background:var(--accent);color:#1a0d00;font-weight:700}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+button.danger{background:transparent;color:var(--bad);border:1px solid var(--bad)}
+button:disabled{opacity:.5}
+input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;color:var(--text);font:inherit}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+.login{max-width:360px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px}
+.login h1{margin:0 0 4px;font-size:22px}
+.layout{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+aside{background:var(--card);border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:6px}
+aside .brand{font-weight:800;font-size:18px;margin-bottom:10px}
+aside .brand span{color:var(--accent)}
+.nav{background:transparent;color:var(--text);text-align:left;font-weight:500}
+.nav.on{background:#262c38;color:var(--accent)}
+.me{margin-top:auto;font-size:13px;color:var(--muted);word-break:break-all}
+.role{display:inline-block;padding:1px 9px;border-radius:99px;background:#262c38;color:var(--accent);font-size:12px;font-weight:700;margin-bottom:6px}
+main{padding:20px;overflow:auto}
+main h2{margin:0 0 14px}
+.toolbar{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.5px}
+.thumb{width:44px;height:44px;border-radius:8px;background:#202633 center/cover;display:inline-block}
+.st{padding:2px 9px;border-radius:99px;font-size:12px;background:#262c38}
+.st.published,.st.paid,.st.done{color:var(--ok)} .st.review,.st.new{color:#ffc857} .st.cancelled,.st.archived{color:var(--bad)}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
+.overlay.open{display:flex}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;padding:20px}
+.modal h3{margin:0 0 6px}
+.actions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.muted{color:var(--muted)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#183326;color:#9fe3b0;padding:10px 18px;border-radius:10px;display:none;z-index:99}
+.toast.err{background:#401a1a;color:#ffb4b4}
+.scroll{overflow-x:auto}
+@media(max-width:760px){.layout{grid-template-columns:1fr}aside{flex-direction:row;flex-wrap:wrap;align-items:center}aside .me{margin:0}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="overlay" id="ov" onclick="if(event.target===this)closeModal()"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// ====== НАЛАШТУВАННЯ: той самий Supabase-проєкт, що й у магазину ======
+const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
+const SUPABASE_KEY = 'YOUR-ANON-PUBLIC-KEY';
+const CURRENCY = '₴';
+// =====================================================================
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => Number(n).toLocaleString('uk-UA') + ' ' + CURRENCY;
+const fmt = d => new Date(d).toLocaleString('uk-UA', {dateStyle:'short', timeStyle:'short'});
+function toast(t, err){ const e=$('toast'); e.textContent=t; e.className='toast'+(err?' err':''); e.style.display='block'; setTimeout(()=>e.style.display='none',3200); }
+function openModal(html){ $('modal').innerHTML = html; $('ov').classList.add('open'); }
+function closeModal(){ $('ov').classList.remove('open'); }
+
+const ROLE_NAMES = {creator:'Створювач', manager:'Менеджер', developer:'Девелопер', none:'Без ролі'};
+const TABS = {
+  creator:   [['products','Мої моделі'], ['sales','Мої продажі']],
+  manager:   [['products','Моделі'], ['orders','Замовлення']],
+  developer: [['products','Моделі'], ['orders','Замовлення'], ['users','Користувачі']]
+};
+const STATUS_UA = {draft:'Чернетка', review:'На перевірці', published:'Опубліковано', archived:'Архів',
+                   new:'Нове', paid:'Оплачено', done:'Виконано', cancelled:'Скасовано'};
+let me = null, tab = null;
+
+// ---------- вхід ----------
+function loginView(msg){
+  $('app').innerHTML = `<div class="login"><h1>Адмінка</h1><div class="muted">3D Models Shop</div>
+    <label>Email</label><input id="em" type="email" autocomplete="username">
+    <label>Пароль</label><input id="pw" type="password" autocomplete="current-password">
+    ${msg ? `<p class="muted">${esc(msg)}</p>` : ''}
+    <div class="actions" style="justify-content:space-between">
+      <button class="ghost" onclick="signUp()">Реєстрація</button>
+      <button onclick="signIn()">Увійти</button></div></div>`;
+}
+async function signIn(){
+  const {error} = await sb.auth.signInWithPassword({email:$('em').value.trim(), password:$('pw').value});
+  if(error) return toast(error.message, true);
+  start();
+}
+async function signUp(){
+  const {data, error} = await sb.auth.signUp({email:$('em').value.trim(), password:$('pw').value});
+  if(error) return toast(error.message, true);
+  if(data.session) start(); else loginView('Підтвердіть email (лист у пошті), потім увійдіть. Роль вам призначить девелопер.');
+}
+async function signOut(){ await sb.auth.signOut(); me = null; loginView(); }
+
+async function start(){
+  const {data:{session}} = await sb.auth.getSession();
+  if(!session) return loginView();
+  const {data, error} = await sb.from('profiles').select('*').eq('id', session.user.id).single();
+  if(error || !data) return loginView('Профіль не знайдено. Перевірте, що виконано setup.sql.');
+  me = data;
+  if(me.role === 'none'){
+    $('app').innerHTML = `<div class="login"><h1>Очікуйте доступ</h1>
+      <p class="muted">Ваш акаунт ${esc(me.email)} створено, але роль ще не призначена. Попросіть девелопера видати роль.</p>
+      <button onclick="signOut()">Вийти</button></div>`;
+    return;
+  }
+  tab = TABS[me.role][0][0];
+  shell();
+}
+
+function shell(){
+  $('app').innerHTML = `<div class="layout"><aside>
+    <div class="brand">3D<span>Admin</span></div>
+    ${TABS[me.role].map(([k,n]) => `<button class="nav ${k===tab?'on':''}" onclick="go('${k}')">${n}</button>`).join('')}
+    <div class="me"><span class="role">${ROLE_NAMES[me.role]}</span><br>${esc(me.email)}<br><br><button class="ghost" onclick="signOut()">Вийти</button></div>
+    </aside><main id="main"></main></div>`;
+  views[tab]();
+}
+function go(k){ tab = k; shell(); }
+
+const isStaff = () => me.role === 'manager' || me.role === 'developer';
+const views = {};
+
+// ---------- моделі ----------
+views.products = async function(){
+  const main = $('main');
+  main.innerHTML = `<h2>${me.role==='creator' ? 'Мої моделі' : 'Моделі'}</h2>
+    <div class="toolbar"><button onclick="editProduct()">+ Нова модель</button></div><div id="list" class="muted">Завантаження…</div>`;
+  let q = sb.from('products').select('*').order('created_at', {ascending:false});
+  if(me.role === 'creator') q = q.eq('creator_id', me.id);
+  const {data, error} = await q;
+  if(error) return $('list').textContent = error.message;
+  window._products = data;
+  $('list').className = 'scroll';
+  $('list').innerHTML = `<table><tr><th></th><th>Назва</th><th>Категорія</th><th>Ціна</th><th>Статус</th><th></th></tr>
+    ${data.map(p => `<tr><td><span class="thumb" style="${p.image_url?`background-image:url('${esc(p.image_url)}')`:''}"></span></td>
+      <td>${esc(p.title)}</td><td>${esc(p.category||'—')}</td><td>${money(p.price)}</td>
+      <td><span class="st ${p.status}">${STATUS_UA[p.status]}</span></td>
+      <td style="white-space:nowrap"><button class="ghost" onclick="editProduct('${p.id}')">Редагувати</button>
+      ${canDelete(p) ? ` <button class="danger" onclick="delProduct('${p.id}')">✕</button>` : ''}</td></tr>`).join('')
+      || '<tr><td colspan="6" class="muted">Поки порожньо</td></tr>'}</table>`;
+};
+const canDelete = p => me.role === 'developer' || (me.role === 'creator' && p.status === 'draft');
+
+async function editProduct(id){
+  const p = id ? window._products.find(x => x.id === id) : {title:'',description:'',price:0,category:'',image_url:'',status:'draft'};
+  let fileUrl = '';
+  if(id){ const {data} = await sb.from('product_files').select('file_url').eq('product_id', id).maybeSingle(); fileUrl = data?.file_url || ''; }
+  const statuses = isStaff() ? ['draft','review','published','archived'] : ['draft','review'];
+  openModal(`<h3>${id ? 'Редагувати модель' : 'Нова модель'}</h3>
+    <label>Назва</label><input id="f_title" value="${esc(p.title)}">
+    <label>Опис</label><textarea id="f_desc" rows="4">${esc(p.description)}</textarea>
+    <label>Ціна (${CURRENCY})</label><input id="f_price" type="number" min="0" step="0.01" value="${p.price}">
+    <label>Категорія</label><input id="f_cat" value="${esc(p.category)}" placeholder="Наприклад: Мініатюри">
+    <label>Зображення</label><input id="f_img" type="file" accept="image/*">
+    ${p.image_url ? `<div class="muted">Поточне: <a href="${esc(p.image_url)}" target="_blank" style="color:var(--accent)">відкрити</a></div>` : ''}
+    <label>Посилання на файл моделі (STL/3MF; бачить лише персонал)</label><input id="f_file" value="${esc(fileUrl)}" placeholder="https://…">
+    <label>Статус</label><select id="f_status">${statuses.map(s => `<option value="${s}" ${s===p.status?'selected':''}>${STATUS_UA[s]}</option>`).join('')}</select>
+    ${!isStaff() ? '<div class="muted" style="margin-top:6px">Опублікувати модель може менеджер після перевірки — оберіть «На перевірці».</div>' : ''}
+    <div class="actions"><button class="ghost" onclick="closeModal()">Скасувати</button><button id="saveBtn" onclick="saveProduct('${id||''}')">Зберегти</button></div>`);
+}
+
+async function saveProduct(id){
+  const title = $('f_title').value.trim();
+  if(!title) return toast('Вкажіть назву', true);
+  $('saveBtn').disabled = true;
+  const row = {title, description:$('f_desc').value.trim(), price:Number($('f_price').value)||0,
+               category:$('f_cat').value.trim() || null, status:$('f_status').value};
+  const img = $('f_img').files[0];
+  if(img){
+    const ext = (img.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const path = `${me.id}/${crypto.randomUUID()}.${ext}`;
+    const up = await sb.storage.from('product-images').upload(path, img, {contentType:img.type});
+    if(up.error){ $('saveBtn').disabled = false; return toast('Фото: ' + up.error.message, true); }
+    row.image_url = sb.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+  }
+  let pid = id, err;
+  if(id){ ({error:err} = await sb.from('products').update(row).eq('id', id)); }
+  else { row.creator_id = me.id; const r = await sb.from('products').insert(row).select('id').single(); err = r.error; pid = r.data?.id; }
+  if(err){ $('saveBtn').disabled = false; return toast(err.message, true); }
+  const fu = $('f_file').value.trim();
+  const fr = fu ? await sb.from('product_files').upsert({product_id:pid, file_url:fu})
+                : await sb.from('product_files').delete().eq('product_id', pid);
+  if(fr.error) toast('Файл: ' + fr.error.message, true);
+  closeModal(); toast('Збережено'); views.products();
+}
+
+async function delProduct(id){
+  if(!confirm('Видалити модель?')) return;
+  const {error} = await sb.from('products').delete().eq('id', id);
+  if(error) return toast(error.message, true);
+  toast('Видалено'); views.products();
+}
+
+// ---------- замовлення (менеджер, девелопер) ----------
+views.orders = async function(){
+  $('main').innerHTML = '<h2>Замовлення</h2><div id="list" class="muted">Завантаження…</div>';
+  const {data, error} = await sb.from('orders').select('*, order_items(title,price)').order('created_at', {ascending:false});
+  if(error) return $('list').textContent = error.message;
+  $('list').className = 'scroll';
+  $('list').innerHTML = `<table><tr><th>Дата</th><th>Клієнт</th><th>Контакт</th><th>Товари</th><th>Сума</th><th>Статус</th>${me.role==='developer'?'<th></th>':''}</tr>
+    ${data.map(o => `<tr><td>${fmt(o.created_at)}</td><td>${esc(o.customer_name)}${o.note?`<div class="muted">${esc(o.note)}</div>`:''}</td>
+      <td>${esc(o.contact)}</td><td>${o.order_items.map(i => esc(i.title)).join('<br>')}</td><td>${money(o.total)}</td>
+      <td><select onchange="setOrder('${o.id}',this.value)">${['new','paid','done','cancelled'].map(s => `<option value="${s}" ${s===o.status?'selected':''}>${STATUS_UA[s]}</option>`).join('')}</select></td>
+      ${me.role==='developer' ? `<td><button class="danger" onclick="delOrder('${o.id}')">✕</button></td>` : ''}</tr>`).join('')
+      || '<tr><td colspan="7" class="muted">Замовлень ще немає</td></tr>'}</table>`;
+};
+async function setOrder(id, status){
+  const {error} = await sb.from('orders').update({status}).eq('id', id);
+  toast(error ? error.message : 'Статус оновлено', !!error);
+}
+async function delOrder(id){
+  if(!confirm('Видалити замовлення назавжди?')) return;
+  const {error} = await sb.from('orders').delete().eq('id', id);
+  if(error) return toast(error.message, true);
+  views.orders();
+}
+
+// ---------- продажі створювача ----------
+views.sales = async function(){
+  $('main').innerHTML = '<h2>Мої продажі</h2><div id="list" class="muted">Завантаження…</div>';
+  const {data, error} = await sb.from('order_items').select('title,price,orders(created_at,status)');
+  if(error) return $('list').textContent = error.message;
+  const paid = data.filter(i => ['paid','done'].includes(i.orders?.status));
+  const sum = paid.reduce((s,i) => s + Number(i.price), 0);
+  $('list').className = 'scroll';
+  $('list').innerHTML = `<p>Оплачених продажів: <b>${paid.length}</b> на суму <b>${money(sum)}</b></p>
+    <table><tr><th>Дата</th><th>Модель</th><th>Ціна</th><th>Статус замовлення</th></tr>
+    ${data.map(i => `<tr><td>${i.orders ? fmt(i.orders.created_at) : '—'}</td><td>${esc(i.title)}</td><td>${money(i.price)}</td>
+      <td><span class="st ${i.orders?.status}">${STATUS_UA[i.orders?.status] || '—'}</span></td></tr>`).join('')
+      || '<tr><td colspan="4" class="muted">Продажів ще немає</td></tr>'}</table>`;
+};
+
+// ---------- користувачі (девелопер) ----------
+views.users = async function(){
+  $('main').innerHTML = '<h2>Користувачі та ролі</h2><div id="list" class="muted">Завантаження…</div>';
+  const {data, error} = await sb.from('profiles').select('*').order('created_at', {ascending:false});
+  if(error) return $('list').textContent = error.message;
+  $('list').className = 'scroll';
+  $('list').innerHTML = `<table><tr><th>Email</th><th>Зареєстровано</th><th>Роль</th></tr>
+    ${data.map(u => `<tr><td>${esc(u.email)}</td><td>${fmt(u.created_at)}</td><td>
+      <select ${u.id===me.id?'disabled title="Свою роль змінити не можна"':''} onchange="setRole('${u.id}',this.value)">
+      ${['none','creator','manager','developer'].map(r => `<option value="${r}" ${r===u.role?'selected':''}>${ROLE_NAMES[r]}</option>`).join('')}</select></td></tr>`).join('')}</table>`;
+};
+async function setRole(id, role){
+  const {error} = await sb.from('profiles').update({role}).eq('id', id);
+  toast(error ? error.message : 'Роль змінено', !!error);
+}
+
+document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); });
+start();
+</script>
+</body>
+</html>
