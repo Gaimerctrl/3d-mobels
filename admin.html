@@ -54,8 +54,8 @@ th{font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.5p
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 // ====== НАЛАШТУВАННЯ: той самий Supabase-проєкт, що й у магазину ======
-const SUPABASE_URL = 'https://ffegakziumtkdahoqtqf.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_AkRmUtfFGArKx0RFEWDthw_umO0FV2T';
+const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
+const SUPABASE_KEY = 'YOUR-ANON-PUBLIC-KEY';
 const CURRENCY = '₴';
 // =====================================================================
 
@@ -70,7 +70,7 @@ function closeModal(){ $('ov').classList.remove('open'); }
 
 const ROLE_NAMES = {creator:'Створювач', manager:'Менеджер', developer:'Девелопер', none:'Без ролі'};
 const TABS = {
-  creator:   [['products','Мої моделі'], ['sales','Мої продажі']],
+  creator:   [['products','Моделі'], ['orders','Замовлення'], ['users','Користувачі']],
   manager:   [['products','Моделі'], ['orders','Замовлення']],
   developer: [['products','Моделі'], ['orders','Замовлення'], ['users','Користувачі']]
 };
@@ -104,7 +104,7 @@ async function start(){
   const {data:{session}} = await sb.auth.getSession();
   if(!session) return loginView();
   const {data, error} = await sb.from('profiles').select('*').eq('id', session.user.id).single();
-  if(error || !data) return loginView('Профіль не знайдено. Перевірте, що виконано setup.sql.');
+  if(error || !data) return loginView('Профіль не прочитано: ' + (error ? error.message : 'рядка немає'));
   me = data;
   if(me.role === 'none'){
     $('app').innerHTML = `<div class="login"><h1>Очікуйте доступ</h1>
@@ -126,16 +126,16 @@ function shell(){
 }
 function go(k){ tab = k; shell(); }
 
-const isStaff = () => me.role === 'manager' || me.role === 'developer';
+const isDev = () => me.role === 'developer' || me.role === 'creator'; // створювач має повний доступ
+const isStaff = () => me.role === 'manager' || isDev();
 const views = {};
 
 // ---------- моделі ----------
 views.products = async function(){
   const main = $('main');
-  main.innerHTML = `<h2>${me.role==='creator' ? 'Мої моделі' : 'Моделі'}</h2>
+  main.innerHTML = `<h2>Моделі</h2>
     <div class="toolbar"><button onclick="editProduct()">+ Нова модель</button></div><div id="list" class="muted">Завантаження…</div>`;
   let q = sb.from('products').select('*').order('created_at', {ascending:false});
-  if(me.role === 'creator') q = q.eq('creator_id', me.id);
   const {data, error} = await q;
   if(error) return $('list').textContent = error.message;
   window._products = data;
@@ -148,7 +148,7 @@ views.products = async function(){
       ${canDelete(p) ? ` <button class="danger" onclick="delProduct('${p.id}')">✕</button>` : ''}</td></tr>`).join('')
       || '<tr><td colspan="6" class="muted">Поки порожньо</td></tr>'}</table>`;
 };
-const canDelete = p => me.role === 'developer' || (me.role === 'creator' && p.status === 'draft');
+const canDelete = p => isDev() ||(me.role === 'creator' && p.status === 'draft');
 
 async function editProduct(id){
   const p = id ? window._products.find(x => x.id === id) : {title:'',description:'',price:0,category:'',image_url:'',status:'draft'};
@@ -206,11 +206,11 @@ views.orders = async function(){
   const {data, error} = await sb.from('orders').select('*, order_items(title,price)').order('created_at', {ascending:false});
   if(error) return $('list').textContent = error.message;
   $('list').className = 'scroll';
-  $('list').innerHTML = `<table><tr><th>Дата</th><th>Клієнт</th><th>Контакт</th><th>Товари</th><th>Сума</th><th>Статус</th>${me.role==='developer'?'<th></th>':''}</tr>
+  $('list').innerHTML = `<table><tr><th>Дата</th><th>Клієнт</th><th>Контакт</th><th>Товари</th><th>Сума</th><th>Статус</th>${isDev()?'<th></th>':''}</tr>
     ${data.map(o => `<tr><td>${fmt(o.created_at)}</td><td>${esc(o.customer_name)}${o.note?`<div class="muted">${esc(o.note)}</div>`:''}</td>
       <td>${esc(o.contact)}</td><td>${o.order_items.map(i => esc(i.title)).join('<br>')}</td><td>${money(o.total)}</td>
       <td><select onchange="setOrder('${o.id}',this.value)">${['new','paid','done','cancelled'].map(s => `<option value="${s}" ${s===o.status?'selected':''}>${STATUS_UA[s]}</option>`).join('')}</select></td>
-      ${me.role==='developer' ? `<td><button class="danger" onclick="delOrder('${o.id}')">✕</button></td>` : ''}</tr>`).join('')
+      ${isDev() ? `<td><button class="danger" onclick="delOrder('${o.id}')">✕</button></td>` : ''}</tr>`).join('')
       || '<tr><td colspan="7" class="muted">Замовлень ще немає</td></tr>'}</table>`;
 };
 async function setOrder(id, status){
